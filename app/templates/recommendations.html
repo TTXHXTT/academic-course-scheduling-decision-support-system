@@ -1,0 +1,454 @@
+{% extends "base.html" %}
+
+{% block title %}Course-Offering Recommendations - Academic Course Scheduling (ACS){% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Course-Offering Decision Support</h1>
+    <p class="page-subtitle">Evidence-based recommendations for section expansion, consolidation, and demand monitoring</p>
+  </div>
+</div>
+
+<div class="disclaimer-banner">
+  <div>
+    <strong>Advisory Decision Support:</strong> ACS generates recommendations strictly to assist academic leadership in evaluating demand. Department Chairs and Academic Schedulers retain final authority and must verify room availability, faculty workload, and collective bargaining agreements.
+  </div>
+</div>
+
+<!-- Summary KPIs -->
+<div class="stats-grid" style="margin-bottom: 1.5rem;">
+  <div class="stat-card">
+    <div class="stat-value" id="kpi-total-recs">-</div>
+    <div class="stat-label">Total Recommendations</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value" style="color: var(--danger);" id="kpi-high-priority">-</div>
+    <div class="stat-label">High Priority Actions</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value" style="color: var(--warning);" id="kpi-pending-review">-</div>
+    <div class="stat-label">Pending Review</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value" style="color: var(--success);" id="kpi-decisions-recorded">-</div>
+    <div class="stat-label">Decisions Recorded</div>
+  </div>
+</div>
+
+<!-- Filter controls -->
+<div class="card" style="margin-bottom: 1.5rem;">
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; align-items: flex-end;">
+    <div class="form-group" style="margin-bottom: 0;">
+      <label class="form-label" for="filter-category">Recommendation Category</label>
+      <select id="filter-category" class="form-select" onchange="fetchRecommendations()">
+        <option value="">All Categories</option>
+        <option value="consider_adding_section">Consider Adding Section (High Demand)</option>
+        <option value="review_capacity_shortage">Capacity Shortage / Unmet Demand</option>
+        <option value="investigate_repeatedly_full">Repeatedly Full Bottlenecks</option>
+        <option value="investigate_increasing_demand">Increasing Demand Trend</option>
+        <option value="low_utilization">Low Utilization / Review</option>
+      </select>
+    </div>
+
+    <div class="form-group" style="margin-bottom: 0;">
+      <label class="form-label" for="filter-priority">Priority Level</label>
+      <select id="filter-priority" class="form-select" onchange="fetchRecommendations()">
+        <option value="">All Priorities</option>
+        <option value="high">High Priority</option>
+        <option value="medium">Medium Priority</option>
+        <option value="low">Low Priority</option>
+      </select>
+    </div>
+
+    <div class="form-group" style="margin-bottom: 0;">
+      <label class="form-label" for="filter-status">Administrative Status</label>
+      <select id="filter-status" class="form-select" onchange="fetchRecommendations()">
+        <option value="">All Review Statuses</option>
+        <option value="PENDING">Pending Review</option>
+        <option value="ACCEPTED">Accepted</option>
+        <option value="REJECTED">Rejected</option>
+        <option value="MODIFIED">Modified</option>
+      </select>
+    </div>
+
+    <div class="form-group" style="margin-bottom: 0;">
+      <label class="form-label" for="filter-course">Search Course</label>
+      <input type="text" id="filter-course" class="form-control" placeholder="e.g. CSE-2010 or Math" oninput="fetchRecommendations()">
+    </div>
+  </div>
+</div>
+
+<!-- Recommendations feed -->
+<div class="card">
+  <div class="card-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+    <span>Actionable Recommendations (<span id="rec-total-count">0</span> matching)</span>
+    <button onclick="exportRecommendationsCSV()" class="btn btn-outline btn-sm" id="export-rec-btn">
+      Export Recommendations (CSV)
+    </button>
+  </div>
+
+  <div id="recs-container" style="display: flex; flex-direction: column; gap: 1rem;">
+    <div style="text-align: center; color: var(--text-muted); padding: 2.5rem;">Loading recommendations...</div>
+  </div>
+</div>
+
+<!-- Evidence & decision review drawer -->
+<div class="drawer-backdrop" id="rec-drawer-backdrop" onclick="closeRecDrawer()"></div>
+<div class="drawer" id="rec-drawer">
+  <div class="drawer-header">
+    <div>
+      <h2 style="font-size: 1.25rem; color: var(--primary-dark);" id="drawer-rec-course">Course</h2>
+      <p style="font-size: 0.85rem; color: var(--text-muted);" id="drawer-rec-category">Category</p>
+    </div>
+    <button onclick="closeRecDrawer()" class="btn btn-outline btn-sm" style="font-size: 1.25rem; line-height: 1;">&times;</button>
+  </div>
+
+  <div style="margin-bottom: 1rem;">
+    <h3 style="font-size: 0.95rem; margin-bottom: 0.25rem; color: var(--primary-dark);" id="drawer-rec-title">Title</h3>
+    <div id="drawer-rec-explanation" style="background: var(--bg-subtle); padding: 0.85rem; border-radius: var(--radius-sm); font-size: 0.875rem; line-height: 1.5;"></div>
+  </div>
+
+  <div style="margin-bottom: 1rem;">
+    <h3 style="font-size: 0.95rem; margin-bottom: 0.5rem; color: var(--primary-dark);">Analytical Trigger & Rule Applied</h3>
+    <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.75rem; font-size: 0.85rem;">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+        <div><strong>Rule Code:</strong> <span id="drawer-rec-rule">-</span></div>
+        <div><strong>Priority:</strong> <span id="drawer-rec-priority">-</span></div>
+        <div><strong>Trigger Metric:</strong> <span id="drawer-rec-metric">-</span></div>
+        <div><strong>Recorded Value:</strong> <span id="drawer-rec-metric-val">-</span></div>
+      </div>
+      <div style="margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--border);">
+        <strong>Rule Description:</strong>
+        <p id="drawer-rec-rule-desc" style="margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.8rem;"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Supporting section-level evidence -->
+  <div style="margin-bottom: 1rem;">
+    <h3 style="font-size: 0.95rem; margin-bottom: 0.5rem; color: var(--primary-dark);">Sourced Section Evidence</h3>
+    <div id="drawer-rec-evidence-list" style="display: flex; flex-direction: column; gap: 0.5rem;"></div>
+  </div>
+
+  <!-- Caveats & follow-up -->
+  <div style="margin-bottom: 1rem;">
+    <h3 style="font-size: 0.95rem; margin-bottom: 0.25rem; color: #92400e;">Data Limitations & Uncertainty</h3>
+    <div id="drawer-rec-limitations" style="background: #fef3c7; border: 1px solid #fde68a; color: #92400e; padding: 0.75rem; border-radius: var(--radius-sm); font-size: 0.8rem; line-height: 1.4;"></div>
+  </div>
+
+  <div style="margin-bottom: 1.5rem;">
+    <h3 style="font-size: 0.95rem; margin-bottom: 0.25rem; color: var(--primary-dark);">Suggested Administrative Follow-Up</h3>
+    <div id="drawer-rec-followup" style="background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 0.75rem; border-radius: var(--radius-sm); font-size: 0.8rem; line-height: 1.4;"></div>
+  </div>
+
+  <!-- Administrative review & override form -->
+  <div style="background: #fff; border: 2px solid var(--primary-light); border-radius: var(--radius); padding: 1.25rem;">
+    <h4 style="font-size: 1rem; color: var(--primary-dark); margin-bottom: 0.75rem;">Record Administrative Decision</h4>
+    
+    <div class="form-group">
+      <label class="form-label" for="action-status-select">Decision Status *</label>
+      <select id="action-status-select" class="form-select">
+        <option value="PENDING">Pending Review</option>
+        <option value="ACCEPTED">Accept Recommendation</option>
+        <option value="REJECTED">Reject Recommendation</option>
+        <option value="MODIFIED">Accept with Modifications</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="decision-notes">Decision Justification / Notes</label>
+      <textarea id="decision-notes" class="form-control" rows="3" placeholder="Provide administrative rationale for accepting, rejecting, or modifying this recommendation (e.g. Approved additional section pending adjunct hiring approval)..."></textarea>
+      <small style="color: var(--text-muted); font-size: 0.75rem; display: block; margin-top: 0.25rem;">
+        Decision notes and reviewer ID are immutably recorded in the system audit trail.
+      </small>
+    </div>
+
+    <button onclick="saveDecision()" class="btn btn-primary" style="width: 100%;" id="save-decision-btn">
+      Save Administrative Decision
+    </button>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  let cachedRecs = [];
+  let currentRec = null;
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    API.requireAuth();
+    await fetchRecommendations();
+  });
+
+  // Fetch recommendations matching the active filters and refresh cards + KPIs
+  async function fetchRecommendations() {
+    const params = { limit: 200 };
+
+    const category = document.getElementById("filter-category").value;
+    if (category) params.category = category;
+
+    const priority = document.getElementById("filter-priority").value;
+    if (priority) params.priority = priority;
+
+    const status = document.getElementById("filter-status").value;
+    if (status) params.action_status = status;
+
+    const course = document.getElementById("filter-course").value.trim();
+    if (course) params.course_id = course;
+
+    try {
+      const res = await API.getRecommendations(params);
+      cachedRecs = Array.isArray(res) ? res : (res.items || []);
+      renderRecommendations(cachedRecs);
+      updateKPIs(cachedRecs);
+    } catch (err) {
+      showToast("Error loading recommendations: " + err.message, "error");
+    }
+  }
+
+  function updateKPIs(items) {
+    const total = items.length;
+    const high = items.filter(r => (r.priority || '').toLowerCase() === 'high').length;
+    const pending = items.filter(r => !r.action_status || r.action_status === 'PENDING').length;
+    const decided = items.filter(r => r.action_status && r.action_status !== 'PENDING').length;
+
+    document.getElementById("kpi-total-recs").textContent = total.toLocaleString();
+    document.getElementById("kpi-high-priority").textContent = high.toLocaleString();
+    document.getElementById("kpi-pending-review").textContent = pending.toLocaleString();
+    document.getElementById("kpi-decisions-recorded").textContent = decided.toLocaleString();
+  }
+
+  function renderRecommendations(items) {
+    const container = document.getElementById("recs-container");
+    container.innerHTML = "";
+    document.getElementById("rec-total-count").textContent = items.length.toLocaleString();
+
+    if (!items || items.length === 0) {
+      container.innerHTML = `
+        <div style="text-align: center; color: var(--text-muted); padding: 3rem 1.5rem;">
+          <p style="font-size: 1.1rem; margin-bottom: 0.5rem;">No recommendations matching the active filters.</p>
+          <small>Try clearing or adjusting the category, priority, or course search criteria above.</small>
+        </div>
+      `;
+      return;
+    }
+
+    items.forEach(rec => {
+      const card = document.createElement("div");
+      card.style.cssText = `
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 1.25rem;
+        background: white;
+        box-shadow: var(--shadow-sm);
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+        transition: box-shadow 0.2s, border-color 0.2s;
+      `;
+      card.onmouseenter = () => card.style.boxShadow = "var(--shadow-md)";
+      card.onmouseleave = () => card.style.boxShadow = "var(--shadow-sm)";
+
+      // Category badge
+      let catBadge = `<span class="badge badge-info">${rec.category_label || rec.category}</span>`;
+      if (rec.category === "consider_adding_section") {
+        catBadge = `<span class="badge badge-success">Add Section</span>`;
+      } else if (rec.category === "review_capacity_shortage") {
+        catBadge = `<span class="badge badge-danger">Capacity Shortage</span>`;
+      } else if (rec.category === "investigate_repeatedly_full") {
+        catBadge = `<span class="badge badge-warning">Repeatedly Full</span>`;
+      } else if (rec.category === "investigate_increasing_demand") {
+        catBadge = `<span class="badge badge-info">Demand Growth</span>`;
+      }
+
+      // Priority badge
+      const p = (rec.priority || 'medium').toLowerCase();
+      let priorityBadge = `<span class="badge badge-secondary">${p.toUpperCase()}</span>`;
+      if (p === 'high') priorityBadge = `<span class="badge badge-danger">HIGH PRIORITY</span>`;
+      else if (p === 'medium') priorityBadge = `<span class="badge badge-warning">MEDIUM</span>`;
+      else if (p === 'low') priorityBadge = `<span class="badge badge-info">LOW</span>`;
+
+      // Status badge
+      const s = (rec.action_status || 'PENDING').toUpperCase();
+      let statusBadge = `<span class="badge badge-secondary">Pending Review</span>`;
+      if (s === 'ACCEPTED') statusBadge = `<span class="badge badge-success">Accepted</span>`;
+      else if (s === 'REJECTED') statusBadge = `<span class="badge badge-danger">Rejected</span>`;
+      else if (s === 'MODIFIED') statusBadge = `<span class="badge badge-warning">Modified</span>`;
+
+      card.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.75rem;">
+            <strong style="font-size: 1.15rem; color: var(--primary-dark);">${rec.course_id}</strong>
+            <span style="font-size: 0.95rem; color: var(--text-muted);">${rec.course_name || ''}</span>
+          </div>
+          <div style="display: flex; gap: 0.4rem; align-items: center;">
+            ${catBadge}
+            ${priorityBadge}
+            ${statusBadge}
+          </div>
+        </div>
+
+        <div>
+          <h4 style="font-size: 0.95rem; color: var(--text-main); margin-bottom: 0.25rem;">${rec.title || ''}</h4>
+          <p style="font-size: 0.875rem; color: var(--text-muted); line-height: 1.5; margin: 0;">
+            ${rec.explanation}
+          </p>
+        </div>
+
+        ${rec.decision_notes ? `
+          <div style="background: #f8fafc; border-left: 3px solid var(--primary); padding: 0.5rem 0.75rem; font-size: 0.8rem; color: var(--text-main);">
+            <strong>Recorded Decision Note:</strong> ${rec.decision_notes}
+          </div>
+        ` : ''}
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.25rem; padding-top: 0.5rem; border-top: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted);">
+          <div>
+            Rule: <code>${rec.rule_applied}</code>
+            ${rec.key_metric_name ? ` &bull; ${rec.key_metric_name}: <strong>${rec.key_metric_value != null ? rec.key_metric_value : ''}</strong>` : ''}
+          </div>
+          <button onclick="openRecDrawer(${rec.id})" class="btn btn-outline btn-sm">
+            Inspect Evidence & Review &rarr;
+          </button>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  // Open the slide-over drawer with rule metadata, evidence items, and the review form
+  function openRecDrawer(recId) {
+    const rec = cachedRecs.find(r => r.id === recId);
+    if (!rec) return;
+    currentRec = rec;
+
+    document.getElementById("drawer-rec-course").textContent = `${rec.course_id} - ${rec.course_name || ''}`;
+    document.getElementById("drawer-rec-category").textContent = rec.category_label || rec.category;
+    document.getElementById("drawer-rec-title").textContent = rec.title || '';
+    document.getElementById("drawer-rec-explanation").textContent = rec.explanation;
+    document.getElementById("drawer-rec-rule").textContent = rec.rule_applied;
+    document.getElementById("drawer-rec-rule-desc").textContent = rec.rule_description || "Standard algorithmic decision-support rule.";
+    document.getElementById("drawer-rec-priority").textContent = (rec.priority || 'medium').toUpperCase();
+    document.getElementById("drawer-rec-metric").textContent = rec.key_metric_name || "General Utilization";
+    document.getElementById("drawer-rec-metric-val").textContent = rec.key_metric_value != null ? rec.key_metric_value : "Evaluated";
+
+    // Limitations
+    document.getElementById("drawer-rec-limitations").textContent = rec.limitations || "Decision support recommendation generated from historical data. Room and faculty allocations require administrative verification.";
+    document.getElementById("drawer-rec-followup").textContent = rec.suggested_followup || "Consult curriculum committee and departmental course scheduling coordinator.";
+
+    // Evidence Items
+    const evContainer = document.getElementById("drawer-rec-evidence-list");
+    evContainer.innerHTML = "";
+    const evidenceList = rec.evidence || [];
+    if (evidenceList.length === 0) {
+      evContainer.innerHTML = `<div style="font-size: 0.8rem; color: var(--text-muted);">Aggregated historical enrollment patterns triggered this recommendation.</div>`;
+    } else {
+      evidenceList.forEach(ev => {
+        const item = document.createElement("div");
+        item.style.cssText = "background: #f8fafc; border: 1px solid var(--border); border-radius: 4px; padding: 0.5rem 0.75rem; font-size: 0.8rem;";
+        item.innerHTML = `
+          <div style="display: flex; justify-content: space-between; margin-bottom: 0.2rem;">
+            <strong>${ev.term || 'Historical Term'}</strong>
+            <span class="badge badge-secondary" style="font-size: 0.7rem;">${ev.evidence_type}</span>
+          </div>
+          <div>${ev.description}</div>
+          ${ev.metric_name ? `<div style="margin-top: 0.25rem; color: var(--text-muted); font-size: 0.75rem;">Metric ${ev.metric_name}: <strong>${ev.metric_value}</strong></div>` : ''}
+        `;
+        evContainer.appendChild(item);
+      });
+    }
+
+    // Administrative Decision Box Prefill
+    document.getElementById("action-status-select").value = rec.action_status || "PENDING";
+    document.getElementById("decision-notes").value = rec.decision_notes || "";
+
+    document.getElementById("rec-drawer-backdrop").style.display = "block";
+    document.getElementById("rec-drawer").style.display = "flex";
+  }
+
+  function closeRecDrawer() {
+    document.getElementById("rec-drawer-backdrop").style.display = "none";
+    document.getElementById("rec-drawer").style.display = "none";
+    currentRec = null;
+  }
+
+  // Persist reviewer decision & notes, then update local cache without re-fetching
+  async function saveDecision() {
+    if (!currentRec) return;
+    const btn = document.getElementById("save-decision-btn");
+    btn.disabled = true;
+    btn.textContent = "Saving Decision...";
+
+    const status = document.getElementById("action-status-select").value;
+    const notes = document.getElementById("decision-notes").value.trim();
+
+    try {
+      const updated = await API.updateRecommendationStatus(currentRec.id, status, notes);
+      showToast("Administrative decision saved to audit log successfully!", "success");
+      
+      // Update in local cache
+      const idx = cachedRecs.findIndex(r => r.id === currentRec.id);
+      if (idx !== -1) {
+        cachedRecs[idx].action_status = updated.action_status;
+        cachedRecs[idx].decision_notes = updated.decision_notes;
+      }
+      
+      closeRecDrawer();
+      renderRecommendations(cachedRecs);
+      updateKPIs(cachedRecs);
+    } catch (err) {
+      showToast("Failed to save decision: " + err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Save Administrative Decision";
+    }
+  }
+
+  // Download the currently filtered recommendations as a CSV file
+  function exportRecommendationsCSV() {
+    if (!cachedRecs || cachedRecs.length === 0) {
+      showToast("No recommendations to export.", "info");
+      return;
+    }
+    const headers = [
+      "Course ID",
+      "Course Name",
+      "Category",
+      "Category Label",
+      "Priority",
+      "Title",
+      "Review Status",
+      "Decision Notes",
+      "Rule Applied",
+      "Explanation",
+      "Limitations",
+      "Suggested Followup"
+    ];
+
+    const rows = cachedRecs.map(r => [
+      `"${(r.course_id || '').replace(/"/g, '""')}"`,
+      `"${(r.course_name || '').replace(/"/g, '""')}"`,
+      `"${(r.category || '').replace(/"/g, '""')}"`,
+      `"${(r.category_label || '').replace(/"/g, '""')}"`,
+      `"${(r.priority || '').replace(/"/g, '""')}"`,
+      `"${(r.title || '').replace(/"/g, '""')}"`,
+      `"${(r.action_status || 'PENDING').replace(/"/g, '""')}"`,
+      `"${(r.decision_notes || '').replace(/"/g, '""')}"`,
+      `"${(r.rule_applied || '').replace(/"/g, '""')}"`,
+      `"${(r.explanation || '').replace(/"/g, '""')}"`,
+      `"${(r.limitations || '').replace(/"/g, '""')}"`,
+      `"${(r.suggested_followup || '').replace(/"/g, '""')}"`
+    ]);
+
+    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `ACS_Recommendations_${new Date().toISOString().slice(0,10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast("Recommendations exported to CSV successfully.", "success");
+  }
+</script>
+{% endblock %}
